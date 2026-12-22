@@ -83,6 +83,15 @@ pub struct RateLimit<S> {
 #[derive(Clone, Default)]
 struct Applied(Vec<Arc<str>>);
 
+#[cfg(feature = "quota-headers")]
+fn with_policy(mut response: Response, header: HeaderValue) -> Response {
+    response
+        .headers_mut()
+        .entry("ratelimit-policy")
+        .or_insert(header);
+    response
+}
+
 fn denied(wait: Option<std::time::Duration>) -> Response {
     let (status, body) = if wait.is_some() {
         (
@@ -159,17 +168,22 @@ where
                         }
                     }
                     let deadline = std::time::Instant::now() + layer.policy.timeout;
-                    match layer.policy.check_chain(&identities, deadline).await {
-                        Decision::Allow => req
-                            .extensions_mut()
-                            .get_or_insert_default::<Applied>()
-                            .0
-                            .extend(layer.policy.checks().map(|p| p.id.clone())),
-                        Decision::Reject { retry_after, .. } => {
-                            return Ok(denied(Some(retry_after)));
+                    let response = match layer.policy.check_chain(&identities, deadline).await {
+                        Decision::Allow => {
+                            req.extensions_mut()
+                                .get_or_insert_default::<Applied>()
+                                .0
+                                .extend(layer.policy.checks().map(|p| p.id.clone()));
+                            service.oneshot(req).await?
                         }
+                        Decision::Reject { retry_after, .. } => denied(Some(retry_after)),
                         Decision::Unavailable => return Ok(denied(None)),
+                    };
+                    #[cfg(feature = "quota-headers")]
+                    if let Some(header) = layer.advertised() {
+                        return Ok(with_policy(response, header));
                     }
+                    return Ok(response);
                 }
                 service.oneshot(req).await
             });
@@ -202,14 +216,7 @@ where
                 let future = self.inner.call(req);
                 #[cfg(feature = "quota-headers")]
                 if let Some(header) = self.layer.advertised() {
-                    return Box::pin(async move {
-                        let mut response = future.await?;
-                        response
-                            .headers_mut()
-                            .entry("ratelimit-policy")
-                            .or_insert(header);
-                        Ok(response)
-                    });
+                    return Box::pin(async move { Ok(with_policy(future.await?, header)) });
                 }
                 return Box::pin(future);
             }
@@ -217,11 +224,10 @@ where
                 let response = denied(Some(retry_after));
                 #[cfg(feature = "quota-headers")]
                 let response = {
-                    let mut response = response;
-                    if let Some(header) = self.layer.advertised() {
-                        response.headers_mut().insert("ratelimit-policy", header);
+                    match self.layer.advertised() {
+                        Some(header) => with_policy(response, header),
+                        None => response,
                     }
-                    response
                 };
                 response
             }

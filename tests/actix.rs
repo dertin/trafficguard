@@ -856,6 +856,77 @@ async fn quota_shared() {
 }
 
 #[actix_web::test]
+async fn nested_chain_uses_verified_identity_after_deduplication() {
+    use actix_web::HttpMessage;
+    use traffic_guard::{
+        KeyLimits,
+        inbound::{Identity, VerifiedIdentities},
+    };
+
+    for quota in [
+        Quota::local_per_second(1),
+        Quota::StaticWindow {
+            windows: vec![(1, Duration::from_secs(1))],
+            max_senders: 1,
+            headroom_bps: 0,
+        },
+    ] {
+        let config = Config::builder()
+            .inbound(InboundPolicy::new("shared").quota(Quota::Local {
+                requests: 10,
+                period: Duration::from_secs(1),
+                burst: 10,
+            }))
+            .inbound(InboundPolicy::new("tenant").quota(quota).key_by(
+                "tenant",
+                KeyLimits {
+                    max_keys: 4,
+                    idle: Duration::from_secs(2),
+                },
+            ))
+            .build()
+            .unwrap();
+        let clock = Arc::new(AtomicUsize::new(0));
+        let now = clock.clone();
+        let guard = InboundHandle::with_clock(config, move || {
+            Duration::from_secs(now.load(Ordering::SeqCst) as u64)
+        })
+        .unwrap();
+        // Finish the static window warmup before measuring per-tenant limits.
+        clock.store(1, Ordering::SeqCst);
+        let tenant = guard.policy("tenant").unwrap();
+        let app = test::init_service(
+            App::new()
+                .wrap(RateLimit::new(guard.chain(["shared", "tenant"]).unwrap()))
+                .wrap(RateLimit::new(guard.policy("shared").unwrap()))
+                .route("/", web::get().to(async || "ok")),
+        )
+        .await;
+
+        let mut statuses = Vec::new();
+        for (verified, fallback) in [
+            (Some(1), None),
+            (Some(2), Some(1)),
+            (Some(1), Some(3)),
+            (None, Some(4)),
+        ] {
+            let request = test::TestRequest::get().uri("/").to_request();
+            if let Some(id) = verified {
+                let mut ids = VerifiedIdentities::default();
+                ids.insert(&tenant, Identity([id; 32]));
+                request.extensions_mut().insert(ids);
+            }
+            if let Some(id) = fallback {
+                request.extensions_mut().insert(Identity([id; 32]));
+            }
+            let response = test::call_service(&app, request).await;
+            statuses.push(response.status().as_u16());
+        }
+        assert_eq!(statuses, [200, 200, 429, 503]);
+    }
+}
+
+#[actix_web::test]
 async fn duplicate_layer() {
     let mut counts = [0; 3];
     for name in ["orders", "payments"] {

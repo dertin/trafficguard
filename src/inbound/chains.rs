@@ -173,6 +173,43 @@ fn shadow(adapter: &str, rows: Vec<(u16, usize, [u64; 6], u64, bool)>) {
         rows,
     );
 }
+#[cfg(all(feature = "axum", feature = "quota-headers"))]
+#[tokio::test]
+async fn axum_owner_advertises_only_enforced_available_decisions() {
+    use axum::{Router, body::Body, extract::Request, routing::get};
+    use tower::ServiceExt;
+    let guards = pair().await;
+    let advertised = Some("\"public\";q=1;w=1");
+    for (name, expected) in [
+        (
+            "tenant",
+            [(503, None), (200, advertised), (429, advertised)],
+        ),
+        ("shadow", [(503, None), (200, None), (200, None)]),
+    ] {
+        let policy = guards[0].policy(name).unwrap();
+        let layer = super::axum::RateLimitLayer::new(policy)
+            .publish_ietf12("public")
+            .unwrap();
+        let app = Router::new()
+            .route("/", get(async || "ok"))
+            .route_layer(layer);
+        for (has_id, (status, header)) in [false, true, true].into_iter().zip(expected) {
+            let mut req = Request::new(Body::empty());
+            if has_id {
+                req.extensions_mut().insert(Identity([19; 32]));
+            }
+            let response = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), status);
+            let value = response
+                .headers()
+                .get("ratelimit-policy")
+                .map(|v| v.to_str().unwrap());
+            assert_eq!(value, header);
+        }
+    }
+}
+
 #[cfg(feature = "axum")]
 #[tokio::test]
 async fn axum_chain() {

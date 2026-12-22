@@ -111,7 +111,10 @@ where
         let mut limit = self.limit.clone();
         let service = self.service.clone();
         Box::pin(async move {
+            // The original chain determines where to look up identities, even
+            // when an outer middleware leaves just one policy to check.
             let single = limit.policy.tail.is_empty();
+            let deferred = limit.policy.deferred();
             let pending = {
                 let ext = req.extensions();
                 limit
@@ -125,7 +128,7 @@ where
             let decision = if skip {
                 Decision::Allow
             } else {
-                if limit.policy.deferred() {
+                if deferred {
                     let mut identities = req
                         .extensions()
                         .get::<super::VerifiedIdentities>()

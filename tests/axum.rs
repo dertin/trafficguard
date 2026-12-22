@@ -490,6 +490,41 @@ async fn release_on_abort() {
 
 #[cfg(feature = "quota-headers")]
 #[tokio::test]
+async fn chain_advertises_quota_without_overwriting_the_handler() {
+    let policy = admission::pair().chain(["orders", "payments"]).unwrap();
+    let layer = RateLimitLayer::new(policy)
+        .publish_ietf12("public")
+        .unwrap()
+        .exclude(|req| req.uri().path() == "/health");
+    let app = Router::new()
+        .route("/health", get(async || "ok"))
+        .route(
+            "/custom",
+            get(async || ([("ratelimit-policy", "own;q=5;w=2")], "ok")),
+        )
+        .route("/orders", get(async || "ok"))
+        .route_layer(layer);
+    let send = |path: &'static str| {
+        app.clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+    };
+    let skipped = send("/health").await.unwrap();
+    assert!(!skipped.headers().contains_key("ratelimit-policy"));
+    let custom = send("/custom").await.unwrap();
+    assert_eq!(custom.headers()["ratelimit-policy"], "own;q=5;w=2");
+    for index in 0..10 {
+        let response = send("/orders").await.unwrap();
+        assert_eq!(response.status(), if index == 9 { 429 } else { 200 });
+        assert_eq!(
+            response.headers()["ratelimit-policy"],
+            "\"public\";q=10;w=1"
+        );
+        assert!(!response.headers().contains_key("ratelimit"));
+    }
+}
+
+#[cfg(feature = "quota-headers")]
+#[tokio::test]
 async fn quota_visibility() {
     let mut counts = [0; 2];
     let limit = layer(Arc::default());
