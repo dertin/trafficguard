@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  RUSTUP_TOOLCHAIN: stable
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
 
@@ -23,19 +24,166 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - name: Install Rust toolchains
         run: |
           rustup toolchain install stable --profile minimal
           rustup toolchain install nightly --profile minimal --component rustfmt,clippy
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Test the deployment check
+        shell: python3 -I -B {0}
+        run: |
+          import subprocess
+          import unittest
+          from unittest.mock import patch
+          import hashlib
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import sys
+
+          source = Path("scripts/identity_channel.py").read_bytes()
+          if hashlib.sha256(source).hexdigest() != "04d89028ed0c7fdd9b8be57df86ff3e5534ce955d138405e794c256fcfcbb7d0":
+              raise SystemExit("Review the deployment check and update its SHA-256 in this workflow")
+          with TemporaryDirectory() as directory:
+              Path(directory, "identity_channel.py").write_bytes(source)
+              sys.path.insert(0, directory)
+              import identity_channel as gate
+              sys.path.pop(0)
+
+
+          class Channel(unittest.TestCase):
+              def test_workload_cannot_change_approval(self):
+                  denied = subprocess.CompletedProcess([], 1, stdout=b"no\n")
+                  with (patch.object(gate, "read", return_value={"metadata":{"name":"guard"}}),
+                        patch.object(subprocess,"run",return_value=denied) as run):
+                      gate.require_readonly("test", "app", "guard")
+                      self.assertEqual([c.args[0][5] for c in run.call_args_list],
+                                       ["create","update","patch","delete","deletecollection"])
+                      for code,stdout in [(0,b"yes"),(1,b""),(2,b"no")]:
+                          run.side_effect=[denied,denied,subprocess.CompletedProcess([],code,stdout=stdout)]
+                          with self.assertRaises(ValueError):
+                              gate.require_readonly("test", "app", "guard")
+                      with self.assertRaises(ValueError):
+                          gate.require_readonly("test", "app", None)
+
+              def test_platform_evidence(self):
+                  approval = dict(cluster_uid="cluster", namespace_uid="app", node_uids=["a", "b"],
+                                  protection="cni-encryption", udp_7947=True, same_node=True, cross_node=True,
+                                  verified_at=10, expires_at=20)
+                  gate.validate(approval, "cluster", "app", ["b", "a"], 10)
+                  for delta in [dict(cluster_uid="foreign"), dict(namespace_uid="old"),
+                                dict(node_uids=["a"]), dict(protection="hmac"), dict(udp_7947=False),
+                                dict(cross_node=False), dict(same_node=False), dict(verified_at=12),
+                                dict(expires_at=10), dict(verified_at=True)]:
+                      with self.subTest(delta=delta), self.assertRaises(ValueError):
+                          gate.validate(approval | delta, "cluster", "app", ["a", "b"], 10)
+                  with self.assertRaises(ValueError):
+                      gate.validate({}, "cluster", "app", ["a", "b"], 10)
+
+
+          if __name__ == "__main__":
+              unittest.main()
       - name: Check formatting (nightly)
-        run: ./scripts/check-local.sh fmt
+        run: |
+          cargo +nightly fmt --all -- --check
+          cargo +nightly fmt --manifest-path tests/consumer/Cargo.toml --check
+          cargo +nightly fmt --manifest-path fuzz/Cargo.toml --check
       - name: Run Clippy (nightly)
-        run: ./scripts/check-local.sh clippy
-      - name: Build, test and check documentation (stable)
-        run: ./scripts/check-local.sh stable
+        run: cargo +nightly clippy --all-targets --all-features --locked -- -D warnings
+      - name: Check configuration and README examples
+        shell: python3 -I -B {0}
+        run: |
+          """Check the configuration reference and run the README example with inbound only."""
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+          from tempfile import TemporaryDirectory
+          from textwrap import indent
+          import tomllib
+
+
+          def check_reference():
+              reference = Path("docs/configuration.md").read_text()
+              manifest = tomllib.loads(Path("Cargo.toml").read_text())
+              features = reference.split("## Cargo features\n", 1)[1]
+              names = [line.split("|")[1] for line in features.splitlines() if line.startswith("| `")]
+              listed = set(re.findall(r"`([\w-]+)`", " ".join(names)))
+              missing = set(manifest["features"]) ^ listed
+              if missing:
+                  raise SystemExit(f"Cargo features differ from the reference: {sorted(missing)}")
+
+              # Count field names inside table paths such as [outbound.destinations.name].
+              schema = Path("src/config/file.rs").read_text().split("impl Config {", 1)[0]
+              fields = set(re.findall(r"^ +([a-z_][a-z_0-9]*): ", schema, re.MULTILINE))
+              documented = set()
+              for code in re.findall(r"`([^`\n]+)`", reference):
+                  documented.update(re.findall(r"\w+", code))
+              if fields - documented:
+                  raise SystemExit(f"Undocumented TOML fields: {sorted(fields - documented)}")
+
+              example = reference.split("```toml\n", 1)[1].split("```", 1)[0]
+              fixture = Path("examples/fixtures/inbound.toml").read_text()
+              if tomllib.loads(example) != tomllib.loads(fixture):
+                  raise SystemExit("The inbound example differs from examples/fixtures/inbound.toml")
+
+
+          def test_readme():
+              readme = Path("README.md").read_text()
+              integration, manual = readme.split("<details>", 1)
+              fragments = re.findall(r"```rust\n(.*?)```", integration, re.DOTALL)
+              service = Path("examples/orders.rs").read_text()
+              if not fragments or any(indent(block, "    ") not in service for block in fragments):
+                  raise SystemExit("README integration snippets differ from examples/orders.rs")
+              subprocess.run(
+                  ["cargo", "build", "--locked", "--example", "orders", "--features", "axum,outbound"],
+                  check=True,
+              )
+
+              if "```rust\n" not in manual:
+                  raise SystemExit("Missing standalone Rust example in README.md")
+              build = subprocess.check_output(
+                  ["cargo", "build", "--locked", "--no-default-features", "--features", "inbound",
+                   "--lib", "--message-format=json-render-diagnostics"],
+                  text=True,
+              )
+              for item in map(json.loads, build.splitlines()):
+                  if item.get("target", {}).get("name") == "traffic_guard":
+                      library = next(f for f in item["filenames"] if f.endswith(".rlib"))
+                      with TemporaryDirectory() as directory:
+                          example = Path(directory) / "inbound.md"
+                          example.write_text(manual)
+                          subprocess.run(
+                              ["rustdoc", "--edition=2024", "--test", example,
+                               "--extern", f"traffic_guard={library}"],
+                              check=True,
+                          )
+                      return
+              raise SystemExit("Cargo did not produce a traffic_guard library")
+
+
+          if __name__ == "__main__":
+              check_reference()
+              test_readme()
+      - name: Test feature combinations (stable)
+        run: |
+          for features in '' inbound axum actix-web inbound,cluster,config-toml config-toml \
+            inbound,config-toml outbound,config-toml inbound,outbound,cluster,config-toml; do
+            echo "Testing features [$features]"
+            cargo +stable test --locked --no-default-features --features "$features"
+          done
+          cargo +stable test --locked --all-features
+      - name: Build examples and documentation (stable)
+        run: |
+          cargo +stable build --locked --examples --all-features
+          RUSTDOCFLAGS="-D warnings" cargo +stable doc --locked --no-deps --all-features
+      - name: Test the consumer project (stable)
+        run: |
+          for features in '' inbound; do
+            cargo +stable run --locked --manifest-path tests/consumer/Cargo.toml --features "$features"
+            cargo +stable tree --locked --manifest-path tests/consumer/Cargo.toml --features "$features" --edges normal
+          done
       - name: Check the minimum version declared in Cargo.toml
         run: |
           msrv=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
@@ -57,10 +205,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable check --locked --all-features --all-targets
       - run: cargo +stable test --locked --no-default-features
 
@@ -69,10 +217,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - run: cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3
       - name: Audit dependencies and check licenses and sources
         run: |
           for dir in . tests/consumer fuzz; do
@@ -85,9 +233,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo install --locked cargo-fuzz@0.13.2
-      - run: ./scripts/fuzz.sh "$RUNNER_TEMP/fuzz"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Fuzz headers, control messages, identities and configuration reloads
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/fuzz.XXXXXXXX")
+          sha256sum fuzz/Cargo.lock > "$root/lock"
+          cargo +nightly metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > "$root/metadata.json"
+          for target in headers control identity reload; do
+            mkdir "$root/$target"
+            cp -r "fuzz/seeds/$target" "$root/$target/corpus"
+            timeout 1800 cargo +nightly fuzz run --target-dir "$root/build" "$target" "$root/$target/corpus" -- \
+              -artifact_prefix="$root/$target/" -seed=104729 -timeout=5 -rss_limit_mb=1024 \
+              -max_len=8192 -max_total_time=30 -print_final_stats=1 > "$root/$target/log" 2>&1 || {
+                tail -n 80 "$root/$target/log" >&2
+                exit 1
+              }
+            sha256sum -c "$root/lock"
+            tail -n 6 "$root/$target/log"
+          done
