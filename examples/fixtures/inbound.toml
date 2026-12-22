@@ -1,0 +1,7 @@
+[inbound.policies.orders_read]
+mode = "local"
+key = "policy"
+requests = 100
+seconds = 1
+burst = 10
+on_exhausted = "reject"

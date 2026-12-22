@@ -1,0 +1,78 @@
+rule_files:
+  - alerts.yaml
+evaluation_interval: 15s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'traffic_guard_attempts_total{cluster="lab",destination="orders"}'
+        values: '0+20x11'
+      - series: 'traffic_guard_upstream_429_total{cluster="lab",destination="orders"}'
+        values: '0 0 0 0 0 1 3 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TrafficGuardQuotaExceeded
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TrafficGuardQuotaExceeded
+        exp_alerts:
+          - exp_labels:
+              cluster: lab
+              destination: orders
+            exp_annotations:
+              summary: Revisar cuota y perfil del proveedor
+      - eval_time: 11m
+        alertname: TrafficGuardQuotaExceeded
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'traffic_guard_mode{mode="Degraded",cluster="lab"}'
+        values: '1 1 1 0'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: TrafficGuardDegraded
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: TrafficGuardDegraded
+        exp_alerts:
+          - exp_labels:
+              cluster: lab
+              mode: Degraded
+            exp_annotations:
+              summary: Revisar DNS, pares y UDP
+      - eval_time: 45s
+        alertname: TrafficGuardDegraded
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'traffic_guard_peers_fresh{cluster="lab",instance="a"}'
+        values: '2 1 1 2 1'
+      - series: 'traffic_guard_peers_fresh{cluster="lab",instance="b"}'
+        values: '2 1 1 2 1'
+      - series: 'traffic_guard_peers_fresh{cluster="lab",instance="c"}'
+        values: '2 0 0 2 0'
+      - series: 'traffic_guard_mode{cluster="lab",instance="a",mode="Healthy"}'
+        values: '1 1 1 1 0'
+      - series: 'traffic_guard_mode{cluster="lab",instance="b",mode="Healthy"}'
+        values: '1 1 1 1 0'
+      - series: 'traffic_guard_mode{cluster="lab",instance="c",mode="Healthy"}'
+        values: '1 1 0 1 0'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: TrafficGuardIncompleteHealthyView
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: TrafficGuardIncompleteHealthyView
+        exp_alerts:
+          - exp_labels: {cluster: lab}
+            exp_annotations: {summary: Verificar vistas DNS disjuntas y suspender el reparto inseguro}
+      - eval_time: 30s
+        alertname: TrafficGuardIncompleteHealthyView
+        exp_alerts:
+          - exp_labels: {cluster: lab}
+            exp_annotations: {summary: Verificar vistas DNS disjuntas y suspender el reparto inseguro}
+      - eval_time: 45s
+        alertname: TrafficGuardIncompleteHealthyView
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: TrafficGuardIncompleteHealthyView
+        exp_alerts: []

@@ -1,0 +1,17 @@
+[outbound.destinations.service_a]
+origin = "https://a.example"
+max_in_flight = 32
+
+[outbound.scopes.a_global]
+destination = "service_a"
+mode = "static_window"
+windows = [{ requests = 1000, seconds = 1 }]
+max_senders = 12 # Máximo del ejemplo
+headroom_bps = 0
+
+[outbound.operations.read_order]
+scope = "a_global"
+method = "GET"
+path_template = "/orders/{id}"
+max_attempts = 1
+retry_mode = "never"

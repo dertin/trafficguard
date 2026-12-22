@@ -1,0 +1,23 @@
+[cluster]
+mode = "peer"
+cluster_id = "orders-staging"
+dns_name = "orders-egress.apps.svc.cluster.local."
+udp_port = 7946
+max_senders = 10
+min_expected = 2
+tick_ms = 250
+dns_refresh_ms = 5000
+peer_stale_ms = 1500
+stable_ms = 3000
+dns_stale_ms = 15000
+key_file = "/var/run/traffic-guard/keys"
+max_clock_skew_ms = 2000
+
+[inbound.policies.orders_read]
+mode = "peer"
+key = "policy"
+requests = 100
+seconds = 1
+fleet_burst = 16
+headroom_bps = 1000
+on_exhausted = "reject"

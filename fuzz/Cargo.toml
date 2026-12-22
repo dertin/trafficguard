@@ -1,0 +1,41 @@
+[package]
+name = "traffic-guard-fuzz"
+version = "0.0.0"
+publish = false
+license = "MIT"
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+traffic-guard = { path = "..", features = ["outbound", "inbound", "keyed-cluster", "config-toml", "legacy-headers"] }
+
+[[bin]]
+name = "headers"
+path = "fuzz_targets/headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "control"
+path = "fuzz_targets/control.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "identity"
+path = "fuzz_targets/identity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reload"
+path = "fuzz_targets/reload.rs"
+test = false
+doc = false
+bench = false

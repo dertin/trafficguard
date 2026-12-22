@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata: {name: orders-egress, namespace: apps}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {traffic-guard-cluster: orders-staging}
+  ports:
+    - {name: coordination, port: 7946, protocol: UDP}
+    - {name: identity, port: 7947, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: orders-confirmation, namespace: apps}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {traffic-guard-membership: orders}
+  ports:
+    - {name: coordination, port: 7946, protocol: UDP}

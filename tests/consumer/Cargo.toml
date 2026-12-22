@@ -1,0 +1,27 @@
+[package]
+name = "traffic-guard-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+traffic-guard = { path = "../..", default-features = false }
+
+[features]
+precise-timers = ["traffic-guard/precise-timers", "outbound", "cluster"]
+inbound = ["traffic-guard/inbound"]
+actix-ws = ["traffic-guard/actix-ws", "actix-web"]
+actix-web = ["traffic-guard/actix-web", "inbound"]
+config-toml = ["traffic-guard/config-toml"]
+outbound = ["traffic-guard/outbound"]
+tracing = ["traffic-guard/tracing", "outbound"]
+cluster = ["traffic-guard/cluster"]
+keyed-cluster = ["traffic-guard/keyed-cluster", "cluster"]
+lab-observer = ["traffic-guard/lab-observer", "keyed-cluster"]
+retry = ["traffic-guard/retry", "outbound"]
+breaker = ["traffic-guard/breaker", "outbound"]
+quota-headers = ["traffic-guard/quota-headers"]
+legacy-headers = ["traffic-guard/legacy-headers", "quota-headers", "outbound"]
+axum = ["traffic-guard/axum", "inbound"]
+axum-ws = ["traffic-guard/axum-ws", "axum"]

@@ -1,0 +1,84 @@
+name: Rust CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  checks:
+    name: Rust checks and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Check formatting, documentation, examples and feature combinations
+        run: ./scripts/check-local.sh
+
+  compatibility:
+    name: Rust ${{ matrix.rust }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rust: "1.96.0"
+          - os: windows-latest
+            rust: stable
+          - os: macos-latest
+            rust: stable
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal
+      - run: cargo +${{ matrix.rust }} check --locked --all-features --all-targets
+      - run: cargo +${{ matrix.rust }} test --locked --no-default-features
+
+  dependencies:
+    name: Dependency checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo install --locked cargo-audit@0.23.0 cargo-deny@0.22.3
+      - name: Audit dependencies and check licenses and sources
+        run: |
+          for dir in . tests/consumer fuzz; do
+            cargo audit --deny warnings --file "$dir/Cargo.lock"
+            cargo deny --manifest-path "$dir/Cargo.toml" --config deny.toml --all-features --locked check
+          done
+
+  fuzz:
+    name: Short fuzz tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install --locked cargo-fuzz@0.13.2
+      - run: ./scripts/fuzz.sh "$RUNNER_TEMP/fuzz"

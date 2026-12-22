@@ -1,0 +1,86 @@
+[package]
+name = "traffic-guard"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+description = "HTTP rate limits for Rust clients, Axum and Actix Web with local and peer quotas"
+repository = "https://github.com/dertin/trafficguard"
+include = [
+    "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/deny.toml",
+    "/src/**", "/examples/**", "/tests/**", "/scripts/observations.rs",
+    "/deploy/monitoring/**", "/scripts/identity_channel.py",
+    "/docs/*.md", "/docs/fixtures/**",
+]
+license = "MIT"
+
+[dependencies]
+ring = {version="0.17",optional=true}
+failsafe = {version="1.3.0",default-features=false,optional=true}
+backon = {version="1.7.1",default-features=false,features=["std"],optional=true}
+bytes = {version="1",optional=true}
+reqwest = { version="0.12",default-features=false,features=["rustls-tls","http2"],optional=true }
+tracing = { version = "0.1", default-features = false, features = ["std","attributes"], optional = true }
+time = { version = "0.3", optional = true, features = ["formatting", "parsing", "macros"] }
+sfv = { version = "0.17", optional = true }
+serde_json = { version = "1", optional = true }
+actix-web = { version="4", default-features=false, features=["macros"], optional=true }
+axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio"] }
+tower = { version = "0.5", optional = true, features = ["util"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
+serde = { version = "1", optional = true, features = ["derive"] }
+toml = { version = "1", optional = true, default-features = false, features = ["parse", "serde", "std"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio-osinterval = { version = "1.0", optional = true, default-features = false, features = ["periodic"] }
+
+[features]
+precise-timers = ["outbound", "cluster", "dep:tokio-osinterval"]
+actix-ws = ["actix-web"]
+actix-web = ["inbound", "dep:actix-web"]
+default = []
+config-toml = ["dep:serde", "dep:toml"]
+inbound = []
+outbound = ["dep:bytes","dep:time","dep:reqwest","dep:tokio"]
+tracing = ["outbound", "dep:tracing"]
+cluster = ["dep:ring","dep:tokio"]
+keyed-cluster = ["cluster"]
+lab-observer = ["keyed-cluster"]
+retry = ["outbound","dep:backon"]
+breaker = ["outbound","dep:failsafe"]
+quota-headers = ["dep:sfv","dep:serde_json"]
+legacy-headers = ["quota-headers", "outbound"]
+axum = ["inbound","dep:axum","dep:tower","dep:tokio"]
+axum-ws = ["axum","axum/ws"]
+
+[[example]]
+name = "axum"
+required-features = ["axum"]
+
+[dev-dependencies]
+actix-ws = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = {version="1",default-features=false,features=["parse","serde","std"]}
+tokio = {version="1",features=["test-util","signal"]}
+h2 = "0.4"
+tokio-rustls = {version="0.26",default-features=false,features=["aws_lc_rs","tls12"]}
+rcgen = { version = "0.14",default-features=false,features=["ring"] }
+futures-core = "0.3"
+http-body = "1"
+http-body-util = "0.1"
+
+[[example]]
+name="actix"
+required-features=["actix-web"]
+
+[[example]]
+name="outbound"
+required-features=["outbound"]
+
+[[example]]
+name = "orders"
+required-features = ["axum", "outbound"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
