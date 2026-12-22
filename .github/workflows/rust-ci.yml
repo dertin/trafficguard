@@ -19,41 +19,50 @@ env:
 
 jobs:
   checks:
-    name: Rust checks and tests
+    name: Rust (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install stable Rust
+      - name: Install Rust toolchains
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
-      - name: Check formatting, documentation, examples and feature combinations
-        run: ./scripts/check-local.sh
+          rustup toolchain install stable --profile minimal
+          rustup toolchain install nightly --profile minimal --component rustfmt,clippy
+      - name: Check formatting (nightly)
+        run: ./scripts/check-local.sh fmt
+      - name: Run Clippy (nightly)
+        run: ./scripts/check-local.sh clippy
+      - name: Build, test and check documentation (stable)
+        run: ./scripts/check-local.sh stable
+      - name: Check the minimum version declared in Cargo.toml
+        run: |
+          msrv=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
+          if [[ "$msrv" != *.*.* ]]; then msrv="$msrv.0"; fi
+          rustup toolchain install "$msrv" --profile minimal
+          cargo +"$msrv" check --locked --all-features --all-targets
+          cargo +"$msrv" test --locked --no-default-features
 
   compatibility:
-    name: Rust ${{ matrix.rust }} on ${{ matrix.os }}
+    name: Rust (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            rust: "1.96.0"
           - os: windows-latest
-            rust: stable
+            platform: Windows
           - os: macos-latest
-            rust: stable
+            platform: macOS
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal
-      - run: cargo +${{ matrix.rust }} check --locked --all-features --all-targets
-      - run: cargo +${{ matrix.rust }} test --locked --no-default-features
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable check --locked --all-features --all-targets
+      - run: cargo +stable test --locked --no-default-features
 
   dependencies:
     name: Dependency checks

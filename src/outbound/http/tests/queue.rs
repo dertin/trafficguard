@@ -195,10 +195,10 @@ async fn peer_forecast_preserves_turn_budget_and_hard_capacity() {
             let immediate = client.try_execute(read(), deadline()).await.unwrap_err();
             assert_eq!(immediate.phase, Phase::Turn);
             let mut post =
-                Box::pin(client.execute(Call::new("create_order", "/orders"), deadline()));
+                std::pin::pin!(client.execute(Call::new("create_order", "/orders"), deadline()));
             assert!(post.as_mut().poll(&mut cx).is_pending());
             client.disable_retries().unwrap();
-            let mut extra = Box::pin(client.execute(read(), deadline()));
+            let mut extra = std::pin::pin!(client.execute(read(), deadline()));
             assert!(extra.as_mut().poll(&mut cx).is_pending());
         }
         drop((next, turn));
