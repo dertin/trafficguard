@@ -1,0 +1,17 @@
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
+
+[[licenses.exceptions]]
+name = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+name = "libfuzzer-sys"
+allow = ["NCSA"]
+
+[[licenses.exceptions]]
+name = "tokio-osinterval"
+allow = ["BSD-2-Clause"]
+
+[[bans.deny]]
+name = "rateguard"

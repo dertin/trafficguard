@@ -1,0 +1,60 @@
+[cluster]
+mode = "peer"
+cluster_id = "orders-staging"
+dns_name = "orders-egress.apps.svc.cluster.local."
+confirmation_dns_name = "orders-confirmation.apps.svc.cluster.local."
+udp_port = 7946
+max_senders = 10
+min_expected = 2
+tick_ms = 250
+dns_refresh_ms = 5000
+peer_stale_ms = 1500
+stable_ms = 3000
+dns_stale_ms = 15000
+key_file = "/var/run/traffic-guard/keys"
+max_clock_skew_ms = 2000
+
+[outbound.destinations.partner]
+origin = "https://api.partner.example"
+max_in_flight = 32
+defer_peer_start = true
+connect_timeout_ms = 250
+attempt_timeout_ms = 900
+breaker_failures = 5
+breaker_open_ms = 10000
+max_response_bytes = 1048576
+
+[outbound.scopes.partner_a]
+mode = "peer"
+destination = "partner"
+windows = [{ requests = 1000, seconds = 1 }]
+headroom_bps = 1000
+fleet_burst = 16
+floor_bps = 500
+max_outstanding = 96
+max_admission_wait_ms = 500
+max_total_ms = 2000
+max_request_bytes = 262144
+max_feedback_seconds = 86400
+profile = "ietf_12"
+feedback_mode = "enforce"
+known_policies = ["default", "burst"]
+retry_budget_bps = 1000
+retry_budget_capacity = 5
+retry_budget_initial = 1
+
+[outbound.operations.read_order]
+scope = "partner_a"
+method = "GET"
+path_template = "/orders/{id}"
+max_attempts = 2
+retry_mode = "safe_read"
+backoff_min_ms = 100
+backoff_max_ms = 500
+
+[outbound.operations.create_order]
+scope = "partner_a"
+method = "POST"
+path_template = "/orders"
+max_attempts = 1
+retry_mode = "never"

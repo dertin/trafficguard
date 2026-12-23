@@ -1,0 +1,3 @@
+pods = [3, 8, 4]
+max_senders = 10
+fleet_burst = 16

@@ -1,0 +1,63 @@
+groups:
+  - name: traffic-guard
+    rules:
+      - alert: TrafficGuardUnsafeTopology
+        expr: 'traffic_guard_mode{mode="UnsafeTopology"} > 0'
+        for: 0s
+        annotations:
+          summary: Detener el grupo y comprobar emisores simultáneos
+      - alert: TrafficGuardReviewRequired
+        expr: 'traffic_guard_review_required > 0'
+        for: 0s
+        annotations:
+          summary: Comprobar el vencimiento con el proveedor
+      - alert: TrafficGuardControlDown
+        expr: 'traffic_guard_control_tasks{distributed="true"} == 0'
+        for: 0s
+        annotations:
+          summary: Revisar las tareas de control
+      - alert: TrafficGuardInvalidSignatures
+        expr: 'increase(traffic_guard_invalid_signatures_total[1m]) > 0'
+        for: 2m
+        annotations:
+          summary: Revisar la rotación de claves
+      - alert: TrafficGuardDegraded
+        expr: 'traffic_guard_mode{mode="Degraded"} > 0'
+        for: 30s
+        annotations:
+          summary: Revisar DNS, pares y UDP
+      - alert: TrafficGuardQueueFull
+        expr: 'rate(traffic_guard_queue_full_total[1m]) > 0'
+        for: 2m
+        annotations:
+          summary: Comparar capacidad y demanda
+      - alert: TrafficGuardCircuitOpen
+        expr: 'increase(traffic_guard_circuit_open_total[5m]) >= 3'
+        for: 0s
+        annotations:
+          summary: Revisar fallos y sondas de recuperación
+      - alert: TrafficGuardAdmissionDeadline
+        expr: 'histogram_quantile(0.99, sum by (cluster, destination, le) (rate(traffic_guard_admission_seconds_bucket[5m]))) > 0.9 * min by (cluster, destination) (traffic_guard_admission_limit_seconds)'
+        for: 1m
+        annotations:
+          summary: Revisar espera respecto del plazo
+      - alert: TrafficGuardQuotaExceeded
+        expr: '(sum by (cluster, destination) (increase(traffic_guard_upstream_429_total[5m])) * 100 > sum by (cluster, destination) (increase(traffic_guard_attempts_total[5m]))) and (sum by (cluster, destination) (increase(traffic_guard_attempts_total[5m])) >= 100)'
+        for: 0s
+        annotations:
+          summary: Revisar cuota y perfil del proveedor
+      - alert: TrafficGuardLowVolumeQuota
+        expr: '(sum by (cluster, destination) (increase(traffic_guard_upstream_429_total[5m])) >= 3) and (sum by (cluster, destination) (increase(traffic_guard_attempts_total[5m])) < 100)'
+        for: 0s
+        annotations:
+          summary: Investigar rechazos de bajo volumen
+      - alert: TrafficGuardAbnormalUsage
+        expr: 'increase(traffic_guard_abnormal_usage_total[5m]) > 0'
+        for: 0s
+        annotations:
+          summary: Revisar credenciales y suspender repeticiones
+      - alert: TrafficGuardIncompleteHealthyView
+        expr: 'min by (cluster) (traffic_guard_peers_fresh and ignoring(mode) (traffic_guard_mode{mode="Healthy"} == 1)) + 1 < count by (cluster) (traffic_guard_peers_fresh)'
+        for: 0s
+        annotations:
+          summary: Verificar vistas DNS disjuntas y suspender el reparto inseguro
