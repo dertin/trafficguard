@@ -200,7 +200,7 @@ jobs:
         include:
           - os: windows-latest
             platform: Windows
-          - os: macos-15
+          - os: macos-15-intel
             platform: macOS
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -211,6 +211,11 @@ jobs:
           persist-credentials: false
       - run: cargo +stable check --locked --all-features --all-targets
       - run: cargo +stable test --locked --no-default-features
+      - name: Check Apple Silicon targets
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add --toolchain stable aarch64-apple-darwin
+          cargo +stable check --locked --all-features --all-targets --target aarch64-apple-darwin
 
   dependencies:
     name: Dependency checks
