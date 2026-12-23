@@ -7,6 +7,9 @@
   Protect a route, share a quota across replicas, or limit simultaneous calls to a provider.
 </p>
 <p align="center">
+  <a href="https://github.com/dertin/trafficguard/actions/workflows/rust-ci.yml"><img alt="Rust CI" src="https://github.com/dertin/trafficguard/actions/workflows/rust-ci.yml/badge.svg?branch=main"></a>
+  <a href="https://crates.io/crates/traffic-guard"><img alt="crates.io" src="https://img.shields.io/crates/v/traffic-guard"></a>
+  <a href="https://docs.rs/traffic-guard"><img alt="API documentation" src="https://docs.rs/traffic-guard/badge.svg"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-168467"></a>
   <a href="Cargo.toml"><img alt="Rust 1.96 or later" src="https://img.shields.io/badge/Rust-1.96%2B-b45327"></a>
   <a href="examples/axum.rs"><img alt="Axum 0.8" src="https://img.shields.io/badge/Axum-0.8-2867ad"></a>
@@ -22,7 +25,17 @@
 
 ## Getting started
 
-From the repository root, run the Axum or Actix Web example.
+Enable the features you need. For example, to protect an Axum route and limit outbound calls, run this command in your project.
+
+```sh
+cargo add traffic-guard --features axum,outbound
+```
+
+For Actix Web, use `actix-web` instead of `axum`. See the [feature list](docs/configuration.md#cargo-features) for other options.
+
+### Try the examples
+
+Clone the [repository](https://github.com/dertin/trafficguard). From its root directory, run one of these examples.
 
 **Axum**
 
@@ -49,11 +62,11 @@ Requests to `/orders/42` and `/orders/43` share the same quota. The first reques
 
 In this [Axum example](examples/orders.rs), the API accepts ten requests per second. The order provider permits five. Each has its own limit.
 
-If you cloned Traffic Guard next to your application directory, add these dependencies to `Cargo.toml`. Adjust `path` for your project.
+The example uses these dependencies in `Cargo.toml`.
 
 ```toml
 [dependencies]
-traffic-guard = { path = "../trafficguard", features = ["axum", "outbound"] }
+traffic-guard = { version = "0.1.0", features = ["axum", "outbound"] }
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal"] }
 ```
@@ -157,4 +170,4 @@ Create the `guard` when the application starts. Share `orders` across routes tha
 
 Before deployment, review the [production requirements](docs/production-readiness.md) and [security controls](docs/security-review.md). If the provider requires a strict limit, check the conditions for a static window. Peer can exceed the quota if replicas lose communication.
 
-[Technical details](docs/architecture.md) · [MIT license](LICENSE) · [Third-party notices](docs/license-inventory.md)
+[API reference](https://docs.rs/traffic-guard) · [Changelog](CHANGELOG.md) · [Technical details](docs/architecture.md) · [MIT license](LICENSE) · [Third-party notices](docs/license-inventory.md)

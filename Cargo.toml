@@ -3,16 +3,23 @@ name = "traffic-guard"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
-publish = false
+publish = ["crates-io"]
 description = "HTTP rate limits for Rust clients, Axum and Actix Web with local and peer quotas"
 repository = "https://github.com/dertin/trafficguard"
+documentation = "https://docs.rs/traffic-guard"
+readme = "README.md"
+keywords = ["rate-limit", "http", "axum", "actix-web", "quota"]
+categories = ["web-programming::http-server", "web-programming::http-client", "asynchronous"]
 include = [
-    "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/deny.toml",
+    "/Cargo.toml", "/Cargo.lock", "/LICENSE", "/README.md", "/CHANGELOG.md", "/deny.toml",
     "/src/**", "/examples/**", "/tests/**", "/scripts/observations.rs",
     "/deploy/monitoring/**", "/scripts/identity_channel.py",
     "/docs/*.md", "/docs/fixtures/**",
 ]
 license = "MIT"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 ring = {version="0.17",optional=true}
